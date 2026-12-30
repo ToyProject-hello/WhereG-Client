@@ -1,5 +1,6 @@
 import "./App.css";
 import HomeApp from "../src home/App.jsx";
+import ForgotPasswordPage from "./ForgotPasswordPage";
 
 import { FaLock, FaRegUser } from "react-icons/fa";
 import { HiOutlineMail } from "react-icons/hi";
@@ -260,40 +261,6 @@ function LoginPage({ onBackHome, onForgotPassword, onLoginSuccess, onSignup }) {
           </button>
         </p>
       </form>
-    </div>
-  );
-}
-
-function ForgotPasswordPage({ onBackToLogin }) {
-  return (
-    <div className="auth-page">
-      <div className="auth-card forgot-card">
-        <h1 className="auth-title">비밀번호 찾기</h1>
-
-        <div className="auth-form">
-          <p className="auth-notice">
-            죄송합니다. 현재는 로그인 없이 이메일 인증만으로 비밀번호를
-            재설정하는 기능을 지원하지 않습니다.
-            <br />
-            <br />
-            비밀번호가 기억나지 않으신다면 관리자에게 문의해 주세요.
-          </p>
-        </div>
-
-        <div className="or-divider">
-          <span />
-          <strong>또는</strong>
-          <span />
-        </div>
-
-        <button
-          type="button"
-          className="auth-outline-btn"
-          onClick={onBackToLogin}
-        >
-          로그인 페이지로 돌아가기
-        </button>
-      </div>
     </div>
   );
 }
