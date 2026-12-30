@@ -325,6 +325,8 @@ function SignupFlow({ onBackToLogin, onComplete }) {
   const [code6, setCode6] = useState("");
 
   const [time, setTime] = useState(300);
+  const [resendCount, setResendCount] = useState(0);
+  const [isResending, setIsResending] = useState(false);
 
   const [emailError, setEmailError] = useState("");
   const [passwordFormatError, setPasswordFormatError] = useState("");
@@ -366,7 +368,7 @@ function SignupFlow({ onBackToLogin, onComplete }) {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [page]);
+  }, [page, resendCount]);
 
   useEffect(() => {
     if (page === "password") {
@@ -382,14 +384,23 @@ function SignupFlow({ onBackToLogin, onComplete }) {
   const minute = String(Math.floor(time / 60)).padStart(2, "0");
   const second = String(time % 60).padStart(2, "0");
 
-  function resendEmail() {
-    setTime(300);
-    setCode1("");
-    setCode2("");
-    setCode3("");
-    setCode4("");
-    setCode5("");
-    setCode6("");
+  async function resendEmail() {
+    if (isResending) return;
+    setIsResending(true);
+
+    try {
+      await publicApi.post("/api/v1/auth/email", null, {
+        params: { email },
+      });
+
+      // 입력한 인증번호를 비우고 타이머를 다시 시작합니다.
+      setResendCount((count) => count + 1);
+    } catch (err) {
+      console.error("이메일 재발송 실패:", err);
+      alert("인증 메일 재발송에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setIsResending(false);
+    }
   }
 
   async function signupNext() {
@@ -637,8 +648,12 @@ function SignupFlow({ onBackToLogin, onComplete }) {
           <div className="resend-row">
             <span>이메일을 받지 못하셨나요?</span>
 
-            <button className="resend-btn" onClick={resendEmail}>
-              재발송
+            <button
+              className="resend-btn"
+              disabled={isResending}
+              onClick={resendEmail}
+            >
+              {isResending ? "발송 중..." : "재발송"}
             </button>
           </div>
 
