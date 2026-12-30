@@ -291,14 +291,6 @@ export default function App({
     });
   };
 
-  const updateSelectedPostComments = (postId, buildComments) => {
-    if (!selectedPost || selectedPost.id !== postId) return null;
-    const comments = buildComments(selectedPost.comments || []);
-    const updated = { ...selectedPost, comments };
-    setSelectedPost(updated);
-    return updated;
-  };
-
   const markNotificationsReadForUser = (user) => {
     if (!user) return;
     const next = sanitizeNotifications(notifications).map((n) => (
@@ -464,273 +456,21 @@ export default function App({
     return true;
   };
 
-  const addComment = (postType, postId, comment) => {
-    const target = postType === 'report' ? reports : claims;
-    const setter = postType === 'report' ? setReports : setClaims;
-    const key = postType === 'report' ? 'wg_reports' : 'wg_claims';
-    const newComment = { ...comment, id: `cm-${Date.now()}`, replies: [] };
-    let updated = null;
-    const next = target.map((p) => {
-      if (p.id === postId) {
-        const comments = p.comments ? [...p.comments, newComment] : [newComment];
-        updated = { ...p, comments };
-        return updated;
-      }
-      return p;
-    });
-    setter(next);
-    localStorage.setItem(key, JSON.stringify(next));
-    if (!updated) {
-      updated = updateSelectedPostComments(postId, (comments) => [...comments, newComment]);
-    } else {
-      setSelectedPost(updated);
+  // 댓글 자체는 DetailPage가 서버에 저장합니다. 알림은 아직 서버 API가 없어
+  // 이 브라우저에만 저장됩니다.
+  const notifyComment = (postType, post, text, parentAuthor = null) => {
+    const target = {
+      page: postType === 'claim' ? 'claimDetail' : 'reportDetail',
+      postType,
+      postId: post.id,
+      postSnapshot: getNotificationSnapshot(post),
+    };
+    if (parentAuthor && parentAuthor !== currentUser) {
+      addNotification(parentAuthor, '내 댓글에 답글이 달렸어요.', text, target);
     }
-    if (updated && updated.author && comment.author && updated.author !== comment.author) {
-      addNotification(updated.author, `${postType === 'claim' ? '제보한' : '신고한'} 글에 새 댓글이 있어요.`, comment.text || updated.title || '내용', {
-        page: postType === 'claim' ? 'claimDetail' : 'reportDetail',
-        postType,
-        postId,
-        commentId: newComment.id,
-        postSnapshot: getNotificationSnapshot(updated),
-      });
+    if (post.author && post.author !== currentUser && post.author !== parentAuthor) {
+      addNotification(post.author, `${postType === 'claim' ? '제보한' : '신고한'} 글에 새 ${parentAuthor ? '답글' : '댓글'}이 있어요.`, text, target);
     }
-  };
-
-  const findReplyInTree = (replies = [], replyId) => {
-    for (const reply of replies) {
-      if (reply.id === replyId) return reply;
-      const nested = findReplyInTree(reply.replies || [], replyId);
-      if (nested) return nested;
-    }
-    return null;
-  };
-
-  const addReplyToTree = (replies = [], parentReplyId, newReply) => (
-    replies.map((reply) => {
-      if (reply.id === parentReplyId) {
-        return { ...reply, replies: [...(reply.replies || []), newReply] };
-      }
-      return { ...reply, replies: addReplyToTree(reply.replies || [], parentReplyId, newReply) };
-    })
-  );
-
-  const removeReplyFromTree = (replies = [], replyId) => (
-    replies
-      .filter((reply) => reply.id !== replyId)
-      .map((reply) => ({ ...reply, replies: removeReplyFromTree(reply.replies || [], replyId) }))
-  );
-
-  const updateReplyInTree = (replies = [], replyId, updates) => (
-    replies.map((reply) => (
-      reply.id === replyId
-        ? { ...reply, ...updates }
-        : { ...reply, replies: updateReplyInTree(reply.replies || [], replyId, updates) }
-    ))
-  );
-
-  const addReply = (postType, postId, commentId, reply, parentReplyId = null) => {
-    const target = postType === 'report' ? reports : claims;
-    const setter = postType === 'report' ? setReports : setClaims;
-    const key = postType === 'report' ? 'wg_reports' : 'wg_claims';
-    let updated = null;
-    let notifiedAuthor = null;
-    const replyId = `rpl-${Date.now()}`;
-    const newReply = { ...reply, id: replyId, replies: [] };
-    const next = target.map((p) => {
-      if (p.id === postId) {
-        const comments = (p.comments || []).map((c) => {
-          if (c.id === commentId) {
-            if (!parentReplyId) {
-              const replies = [...(c.replies || []), newReply];
-              notifiedAuthor = c.author;
-              return { ...c, replies };
-            }
-            const parentReply = findReplyInTree(c.replies || [], parentReplyId);
-            notifiedAuthor = parentReply?.author || c.author;
-            const replies = addReplyToTree(c.replies || [], parentReplyId, newReply);
-            return { ...c, replies };
-          }
-          return c;
-        });
-        updated = { ...p, comments };
-        return updated;
-      }
-      return p;
-    });
-    setter(next);
-    localStorage.setItem(key, JSON.stringify(next));
-    if (!updated) {
-      updated = updateSelectedPostComments(postId, (comments) => comments.map((c) => {
-        if (c.id !== commentId) return c;
-        if (!parentReplyId) {
-          notifiedAuthor = c.author;
-          return { ...c, replies: [...(c.replies || []), newReply] };
-        }
-        const parentReply = findReplyInTree(c.replies || [], parentReplyId);
-        notifiedAuthor = parentReply?.author || c.author;
-        return { ...c, replies: addReplyToTree(c.replies || [], parentReplyId, newReply) };
-      }));
-    } else {
-      setSelectedPost(updated);
-    }
-    if (updated) {
-      const commentObj = (updated.comments || []).find((c) => c.id === commentId);
-      const replyRecipient = notifiedAuthor || commentObj?.author;
-      const target = {
-        page: postType === 'claim' ? 'claimDetail' : 'reportDetail',
-        postType,
-        postId,
-        commentId,
-        replyId,
-        postSnapshot: getNotificationSnapshot(updated),
-      };
-      if (replyRecipient && reply.author && replyRecipient !== reply.author) {
-        addNotification(replyRecipient, '내 댓글에 답글이 달렸어요.', reply.text || updated.title || '내용', target);
-      }
-      if (updated.author && reply.author && updated.author !== reply.author && updated.author !== replyRecipient) {
-        addNotification(updated.author, `${postType === 'claim' ? '제보한' : '신고한'} 글에 새 답글이 있어요.`, reply.text || updated.title || '내용', target);
-      }
-    }
-  };
-
-  const deleteComment = (postType, postId, commentId) => {
-    const target = postType === 'report' ? reports : claims;
-    const setter = postType === 'report' ? setReports : setClaims;
-    const key = postType === 'report' ? 'wg_reports' : 'wg_claims';
-    const post = target.find((p) => p.id === postId) || (selectedPost?.id === postId ? selectedPost : null);
-    if (!post) return;
-    const comment = (post.comments || []).find((c) => c.id === commentId);
-    if (!comment) return;
-    if (!currentUser || comment.author !== currentUser) {
-      showError('권한이 없습니다');
-      return;
-    }
-    const buildUpdatedPost = (sourcePost) => ({
-      ...sourcePost,
-      comments: (sourcePost.comments || []).filter((c) => c.id !== commentId),
-    });
-    let updated = null;
-    if (target.some((p) => p.id === postId)) {
-      const next = target.map((p) => {
-        if (p.id === postId) {
-          updated = buildUpdatedPost(p);
-          return updated;
-        }
-        return p;
-      });
-      setter(next);
-      localStorage.setItem(key, JSON.stringify(next));
-    } else {
-      updated = buildUpdatedPost(post);
-    }
-    setSelectedPost(updated);
-  };
-
-  const deleteReply = (postType, postId, commentId, replyId) => {
-    const target = postType === 'report' ? reports : claims;
-    const setter = postType === 'report' ? setReports : setClaims;
-    const key = postType === 'report' ? 'wg_reports' : 'wg_claims';
-    const post = target.find((p) => p.id === postId) || (selectedPost?.id === postId ? selectedPost : null);
-    if (!post) return;
-    const comment = (post.comments || []).find((c) => c.id === commentId);
-    if (!comment) return;
-    const reply = findReplyInTree(comment.replies || [], replyId);
-    if (!reply) return;
-    if (!currentUser || reply.author !== currentUser) {
-      showError('권한이 없습니다');
-      return;
-    }
-    const buildUpdatedPost = (sourcePost) => ({
-      ...sourcePost,
-      comments: (sourcePost.comments || []).map((c) => (
-        c.id === commentId ? { ...c, replies: removeReplyFromTree(c.replies || [], replyId) } : c
-      )),
-    });
-    let updated = null;
-    if (target.some((p) => p.id === postId)) {
-      const next = target.map((p) => {
-        if (p.id === postId) {
-          updated = buildUpdatedPost(p);
-          return updated;
-        }
-        return p;
-      });
-      setter(next);
-      localStorage.setItem(key, JSON.stringify(next));
-    } else {
-      updated = buildUpdatedPost(post);
-    }
-    setSelectedPost(updated);
-  };
-
-  const updateComment = (postType, postId, commentId, text) => {
-    const target = postType === 'report' ? reports : claims;
-    const setter = postType === 'report' ? setReports : setClaims;
-    const key = postType === 'report' ? 'wg_reports' : 'wg_claims';
-    const post = target.find((p) => p.id === postId) || (selectedPost?.id === postId ? selectedPost : null);
-    if (!post) return;
-    const comment = (post.comments || []).find((c) => c.id === commentId);
-    if (!comment) return;
-    if (!currentUser || comment.author !== currentUser) {
-      showError('권한이 없습니다');
-      return;
-    }
-    const buildUpdatedPost = (sourcePost) => ({
-      ...sourcePost,
-      comments: (sourcePost.comments || []).map((c) => (c.id === commentId ? { ...c, text } : c)),
-    });
-    let updated = null;
-    if (target.some((p) => p.id === postId)) {
-      const next = target.map((p) => {
-        if (p.id === postId) {
-          updated = buildUpdatedPost(p);
-          return updated;
-        }
-        return p;
-      });
-      setter(next);
-      localStorage.setItem(key, JSON.stringify(next));
-    } else {
-      updated = buildUpdatedPost(post);
-    }
-    setSelectedPost(updated);
-  };
-
-  const updateReply = (postType, postId, commentId, replyId, text) => {
-    const target = postType === 'report' ? reports : claims;
-    const setter = postType === 'report' ? setReports : setClaims;
-    const key = postType === 'report' ? 'wg_reports' : 'wg_claims';
-    const post = target.find((p) => p.id === postId) || (selectedPost?.id === postId ? selectedPost : null);
-    if (!post) return;
-    const comment = (post.comments || []).find((c) => c.id === commentId);
-    if (!comment) return;
-    const reply = findReplyInTree(comment.replies || [], replyId);
-    if (!reply) return;
-    if (!currentUser || reply.author !== currentUser) {
-      showError('권한이 없습니다');
-      return;
-    }
-    const buildUpdatedPost = (sourcePost) => ({
-      ...sourcePost,
-      comments: (sourcePost.comments || []).map((c) => (
-        c.id === commentId ? { ...c, replies: updateReplyInTree(c.replies || [], replyId, { text }) } : c
-      )),
-    });
-    let updated = null;
-    if (target.some((p) => p.id === postId)) {
-      const next = target.map((p) => {
-        if (p.id === postId) {
-          updated = buildUpdatedPost(p);
-          return updated;
-        }
-        return p;
-      });
-      setter(next);
-      localStorage.setItem(key, JSON.stringify(next));
-    } else {
-      updated = buildUpdatedPost(post);
-    }
-    setSelectedPost(updated);
   };
 
   const getActivePage = () => {
@@ -924,9 +664,9 @@ export default function App({
             case 'claimForm':
               return <LostClaimForm onSubmit={async (post) => { const ok = await addClaim(post); if (ok) goToPage('claim'); }} currentUser={currentUser} onRequireLogin={showError} onBack={() => goToPage('claim')} />;
             case 'reportDetail':
-              return <DetailPage key={selectedPost?.id || 'report-empty'} post={selectedPost} type="reportDetail" onBack={() => goToPage('report')} addComment={addComment} addReply={addReply} deleteComment={deleteComment} deleteReply={deleteReply} updateComment={updateComment} updateReply={updateReply} updatePost={updatePost} deletePost={deletePost} currentUser={currentUser} isAdmin={isAdmin} onRequireLogin={showError} focusTarget={focusTarget} />;
+              return <DetailPage key={selectedPost?.id || 'report-empty'} post={selectedPost} type="reportDetail" onBack={() => goToPage('report')} onCommentAdded={notifyComment} onError={showError} updatePost={updatePost} deletePost={deletePost} currentUser={currentUser} isAdmin={isAdmin} onRequireLogin={showError} focusTarget={focusTarget} />;
             case 'claimDetail':
-              return <DetailPage key={selectedPost?.id || 'claim-empty'} post={selectedPost} type="claimDetail" onBack={() => goToPage('claim')} addComment={addComment} addReply={addReply} deleteComment={deleteComment} deleteReply={deleteReply} updateComment={updateComment} updateReply={updateReply} updatePost={updatePost} deletePost={deletePost} currentUser={currentUser} isAdmin={isAdmin} onRequireLogin={showError} focusTarget={focusTarget} />;
+              return <DetailPage key={selectedPost?.id || 'claim-empty'} post={selectedPost} type="claimDetail" onBack={() => goToPage('claim')} onCommentAdded={notifyComment} onError={showError} updatePost={updatePost} deletePost={deletePost} currentUser={currentUser} isAdmin={isAdmin} onRequireLogin={showError} focusTarget={focusTarget} />;
             default:
               return <Home key={homeResetKey} onCardClick={goToPage} />;
           }
